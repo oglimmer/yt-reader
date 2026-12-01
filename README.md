@@ -29,6 +29,7 @@ The app looks for these tools in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.loca
 ## Build and run
 
 ```sh
+./oglimmer.sh deps      # checks the tools; installs yt-dlp and ffmpeg with Homebrew if missing
 ./oglimmer.sh build     # builds "build/YT Reader.app"
 ./oglimmer.sh install   # builds, then copies the app to /Applications (or ~/Applications)
 ./oglimmer.sh open      # opens the installed app

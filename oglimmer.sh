@@ -20,6 +20,7 @@ Commands:
   build     Build "$BUILT" (release, with icon)
   install   Build, then copy the app to $(install_dir)
   open      Open the installed app (or the built app if not installed)
+  deps      Check the tools the app needs; install missing ones with Homebrew
   help      Show this help
 EOF
 }
@@ -60,8 +61,28 @@ cmd_open() {
   fi
 }
 
+cmd_deps() {
+  local missing=0 tool
+  command -v swift >/dev/null || { echo "missing: swift  -> run: xcode-select --install"; missing=1; }
+  for tool in yt-dlp ffmpeg; do
+    command -v "$tool" >/dev/null && continue
+    if command -v brew >/dev/null; then
+      echo "installing: $tool"
+      brew install "$tool"
+    else
+      echo "missing: $tool  -> install Homebrew (https://brew.sh), then: brew install $tool"
+      missing=1
+    fi
+  done
+  command -v claude >/dev/null || { echo "missing: claude -> install Claude Code: https://claude.com/claude-code"; missing=1; }
+  command -v magick >/dev/null || echo "optional: magick (only to rebuild the icon) -> brew install imagemagick"
+  [[ $missing == 0 ]] && echo "All required tools found."
+  return "$missing"
+}
+
 case "${1:-help}" in
   build) cmd_build ;;
+  deps) cmd_deps ;;
   install) cmd_install ;;
   open) cmd_open ;;
   help | -h | --help) usage ;;
