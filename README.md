@@ -20,6 +20,10 @@ Paste a link. The app gets the transcript, asks Claude to split it into chapters
 - [ffmpeg](https://ffmpeg.org): `brew install ffmpeg`
 - [Claude Code](https://claude.com/claude-code) (`claude` CLI), logged in
 
+No Swift packages are needed. The app only uses Apple frameworks (SwiftUI, AppKit, Foundation).
+
+Only to rebuild the icon (`scripts/make-icon.sh`): [ImageMagick](https://imagemagick.org) (`brew install imagemagick`) and full Xcode (for `xcrun actool`). The compiled icon is already in git, so a normal build does not need them.
+
 The app looks for these tools in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.claude/local` and `~/.bun/bin`.
 
 ## Build and run
