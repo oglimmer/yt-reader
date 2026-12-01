@@ -82,7 +82,7 @@ struct Pipeline {
     }
 
     /// Makes another language version of a video we already have.
-    /// Reuses info, transcript and video. Only Claude and missing pictures run.
+    /// Reuses info and transcript. The video was deleted after the first run, so it downloads again for the pictures.
     func remake(videoId: String) async throws -> VideoReport {
         let dir = Storage.folder(for: videoId)
         await update(.info, .running)
@@ -101,8 +101,14 @@ struct Pipeline {
         }
         await update(.transcript, .done)
         await update(.video, .running)
-        let video = existingVideo(in: dir)
-        return try await finish(meta: meta, transcript: transcript, dir: dir) { video }
+        let infoFile = dir.appendingPathComponent("info.json")
+        let videoTask = Task { () async throws -> String? in
+            if let existing = existingVideo(in: dir) { return existing }
+            return try await downloadVideo(infoFile: infoFile, dir: dir)
+        }
+        return try await finish(meta: meta, transcript: transcript, dir: dir) {
+            try await videoTask.value
+        }
     }
 
     private func finish(meta: Meta, transcript: String, dir: URL,
@@ -116,6 +122,7 @@ struct Pipeline {
         } catch {
             await update(.claude, .failed)
             _ = try? await video()
+            deleteVideo(in: dir)
             throw error
         }
 
@@ -163,11 +170,13 @@ struct Pipeline {
         } else {
             await update(.frames, .failed)
         }
+        // Keep only the pictures, not a copy of the video.
+        deleteVideo(in: dir)
 
         let report = VideoReport(
             videoId: meta.videoId, url: "https://www.youtube.com/watch?v=\(meta.videoId)", title: meta.title,
             channel: meta.channel, duration: meta.duration, shortSummary: result.short_summary,
-            longSummary: result.long_summary, chapters: chapters, videoFile: videoFile, createdAt: Date(),
+            longSummary: result.long_summary, chapters: chapters, videoFile: nil, createdAt: Date(),
             language: lang, detail: detail)
         try Storage.save(report)
         return report
@@ -179,6 +188,14 @@ struct Pipeline {
     }
 
     // MARK: - Video
+
+    /// Removes the video and any partial download (yt-dlp names them video.*).
+    private func deleteVideo(in dir: URL) {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        for f in files where f.hasPrefix("video.") {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(f))
+        }
+    }
 
     private func downloadVideo(infoFile: URL, dir: URL) async throws -> String? {
         // Video only, max 720p. We only need it for pictures.
