@@ -1,0 +1,51 @@
+# YT Reader
+
+A macOS app that turns a YouTube video into chapters you can read.
+
+Paste a link. The app gets the transcript, asks Claude to split it into chapters with summaries, and adds a still frame from the video to each chapter.
+
+## Features
+
+- Output in English or German.
+- Three chapter sizes: coarse, medium, fine. The chapter count also scales with the video length.
+- Uses the creator's own chapters as hints, when the video has them.
+- Reading font settings.
+- All results are kept on disk, so you can open them again later.
+
+## Requirements
+
+- macOS 14 or newer
+- Swift 5.10 toolchain (Xcode or Command Line Tools)
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp): `brew install yt-dlp`
+- [ffmpeg](https://ffmpeg.org): `brew install ffmpeg`
+- [Claude Code](https://claude.com/claude-code) (`claude` CLI), logged in
+
+The app looks for these tools in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.claude/local` and `~/.bun/bin`.
+
+## Build and run
+
+```sh
+./oglimmer.sh build     # builds "build/YT Reader.app"
+./oglimmer.sh install   # builds, then copies the app to /Applications (or ~/Applications)
+./oglimmer.sh open      # opens the installed app
+```
+
+For a quick dev run without the app bundle: `swift run`.
+
+## How it works
+
+1. `yt-dlp` reads the video info and downloads the subtitles.
+2. The transcript goes to `claude -p` with a JSON schema. Claude returns chapters and summaries.
+3. `yt-dlp` downloads the video. `ffmpeg` takes one frame per chapter.
+
+Data is stored in `~/Library/Application Support/YTReader/<video-id>/`.
+
+## Project layout
+
+| Path | What it is |
+|------|------------|
+| `Sources/YTReader/` | The SwiftUI app |
+| `Sources/YTReader/Pipeline.swift` | The yt-dlp → Claude → ffmpeg steps |
+| `scripts/build-app.sh` | Builds and ad-hoc signs the `.app` bundle |
+| `scripts/make-icon.sh` | Compiles the app icon from `assets/` |
+| `oglimmer.sh` | Build / install / open helper |
