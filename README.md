@@ -19,6 +19,7 @@ Paste a link. The app gets the transcript, asks Claude to split it into chapters
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp): `brew install yt-dlp`
 - [ffmpeg](https://ffmpeg.org): `brew install ffmpeg`
 - [Claude Code](https://claude.com/claude-code) (`claude` CLI), logged in
+- Optional, for videos without subtitles: `sr-transcribe` from the [sound-recorder](https://github.com/oglimmer/sound-recorder) repo. In a clone of that repo: `uv tool install ./transcribe`. It turns speech into text on this Mac (Qwen3-ASR, about 2.5 GB model, downloaded once).
 
 No Swift packages are needed. The app only uses Apple frameworks (SwiftUI, AppKit, Foundation).
 
@@ -40,6 +41,7 @@ For a quick dev run without the app bundle: `swift run`.
 ## How it works
 
 1. `yt-dlp` reads the video info and downloads the subtitles.
+   If the video has no subtitles, `yt-dlp` downloads the audio and `sr-transcribe` makes the transcript.
 2. The transcript goes to `claude -p` with a JSON schema. Claude returns chapters and summaries.
 3. `yt-dlp` downloads the video. `ffmpeg` takes one frame per chapter.
 

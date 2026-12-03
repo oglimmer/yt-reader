@@ -42,6 +42,7 @@ enum Shell {
         case "yt-dlp": hint = "Run: brew install yt-dlp"
         case "ffmpeg": hint = "Run: brew install ffmpeg"
         case "claude": hint = "Install Claude Code: https://claude.com/claude-code"
+        case "sr-transcribe": hint = "This video has no subtitles. To transcribe the audio, install the helper from the sound-recorder repo: uv tool install ./transcribe"
         default: hint = ""
         }
         throw ToolError("Cannot find `\(name)`. \(hint)")

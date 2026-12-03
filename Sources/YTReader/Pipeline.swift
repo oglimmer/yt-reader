@@ -225,7 +225,8 @@ struct Pipeline {
             key = ["\(lang)-orig", lang, "en-orig", "en"].first(where: { auto.contains($0) })
         }
         guard let key else {
-            throw ToolError("This video has no subtitles. YT Reader needs subtitles for now.")
+            // No subtitles: make our own transcript from the audio.
+            return try await transcribeAudio(infoFile: infoFile, dir: dir)
         }
 
         _ = try await Shell.run("yt-dlp", [
@@ -242,6 +243,42 @@ struct Pipeline {
         guard !text.isEmpty else { throw ToolError("The subtitles are empty.") }
         try text.write(to: dir.appendingPathComponent("transcript.txt"), atomically: true, encoding: .utf8)
         return text
+    }
+
+    /// Speech to text on this Mac with `sr-transcribe` (from the sound-recorder repo, Qwen3-ASR).
+    /// Used only when the video has no subtitles.
+    private func transcribeAudio(infoFile: URL, dir: URL) async throws -> String {
+        _ = try Shell.find("sr-transcribe")   // fail fast with the install hint
+        let wav = dir.appendingPathComponent("audio.wav")
+        defer { deleteAudio(in: dir) }
+        _ = try await Shell.run("yt-dlp", [
+            "--load-info-json", infoFile.path, "--no-warnings", "--no-progress",
+            "-f", "ba/b", "-o", dir.appendingPathComponent("audio.src.%(ext)s").path,
+        ])
+        let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        guard let src = files.first(where: { $0.hasPrefix("audio.src.") && !$0.hasSuffix(".part") }) else {
+            throw ToolError("yt-dlp did not save the audio.")
+        }
+        // 16 kHz mono WAV: what the speech model wants.
+        _ = try await Shell.run("ffmpeg", [
+            "-y", "-loglevel", "error", "-i", dir.appendingPathComponent(src).path,
+            "-vn", "-ac", "1", "-ar", "16000", wav.path,
+        ])
+        // Writes audio.txt: "[mm:ss] Speaker 1: text" blocks, split by blank lines.
+        _ = try await Shell.run("sr-transcribe", [wav.path])
+        let raw = (try? String(contentsOf: dir.appendingPathComponent("audio.txt"), encoding: .utf8)) ?? ""
+        let text = raw.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }.joined(separator: "\n")
+        guard !text.isEmpty else { throw ToolError("No speech found in the audio.") }
+        try text.write(to: dir.appendingPathComponent("transcript.txt"), atomically: true, encoding: .utf8)
+        return text
+    }
+
+    private func deleteAudio(in dir: URL) {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        for f in files where f.hasPrefix("audio.") {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(f))
+        }
     }
 
     // MARK: - Claude
@@ -266,6 +303,7 @@ struct Pipeline {
         let suggested = detail.range(minutes: minutes)
         var prompt = """
         You get the transcript of a YouTube video. Each line starts with a [m:ss] or [h:mm:ss] timestamp.
+        Some transcripts come from speech recognition: they can have misheard words and labels like "Speaker 1:".
 
         Title: \(title)
         Channel: \(channel)

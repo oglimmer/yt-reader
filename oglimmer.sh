@@ -75,6 +75,7 @@ cmd_deps() {
     fi
   done
   command -v claude >/dev/null || { echo "missing: claude -> install Claude Code: https://claude.com/claude-code"; missing=1; }
+  command -v sr-transcribe >/dev/null || [[ -x "$HOME/.local/bin/sr-transcribe" ]] || echo "optional: sr-transcribe (for videos without subtitles) -> in a sound-recorder clone: uv tool install ./transcribe"
   command -v magick >/dev/null || echo "optional: magick (only to rebuild the icon) -> brew install imagemagick"
   [[ $missing == 0 ]] && echo "All required tools found."
   return "$missing"
