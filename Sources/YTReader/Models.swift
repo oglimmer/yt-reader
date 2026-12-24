@@ -15,6 +15,19 @@ enum Lang: String, Codable, CaseIterable, Identifiable {
     var missing: String { self == .en ? "There is no English version of this video yet." : "Dieses Video gibt es noch nicht auf Deutsch." }
     var makeVersion: String { self == .en ? "Make English version" : "Deutsche Version erstellen" }
 
+    // Labels of the question panel.
+    var ask: String { self == .en ? "Ask" : "Fragen" }
+    var askTitle: String { self == .en ? "Ask about this video" : "Frag etwas zu diesem Video" }
+    var askHint: String {
+        self == .en ? "Claude answers from the transcript, the summary and the video info."
+            : "Claude antwortet mit Transkript, Zusammenfassung und Videoinfos."
+    }
+    var askPlaceholder: String { self == .en ? "Your question" : "Deine Frage" }
+    var thinking: String { self == .en ? "Claude is thinking…" : "Claude denkt nach…" }
+    var tryAgain: String { self == .en ? "Try again" : "Nochmal versuchen" }
+    var copyAnswer: String { self == .en ? "Copy answer" : "Antwort kopieren" }
+    var deleteQuestion: String { self == .en ? "Delete question" : "Frage löschen" }
+
     func detailName(_ d: Detail) -> String {
         switch (self, d) {
         case (.en, _): return d.name.lowercased()
@@ -124,6 +137,24 @@ enum Storage {
         try enc.encode(report).write(to: dir.appendingPathComponent("report.\(report.lang.rawValue).json"))
         // Old single-language file is English; the new file replaces it.
         if report.lang == .en { try? FileManager.default.removeItem(at: dir.appendingPathComponent("report.json")) }
+    }
+
+    private static func questionsFile(_ videoId: String) -> URL {
+        folder(for: videoId).appendingPathComponent("questions.json")
+    }
+
+    static func saveQuestions(_ items: [QA], videoId: String) throws {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        enc.dateEncodingStrategy = .iso8601
+        try enc.encode(items).write(to: questionsFile(videoId), options: .atomic)
+    }
+
+    static func loadQuestions(videoId: String) -> [QA] {
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        guard let data = try? Data(contentsOf: questionsFile(videoId)) else { return [] }
+        return (try? dec.decode([QA].self, from: data)) ?? []
     }
 
     /// All versions of all videos (one item per video and language).

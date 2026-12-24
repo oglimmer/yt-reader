@@ -46,6 +46,28 @@ enum Snapshot {
         store.selection = Store.newVideo
         shot("5-new-min", store, dark: false, size: CGSize(width: 900, height: 600))
 
+        // Question panel: an answer, a running question, and an error.
+        if let videoId {
+            let ud = UserDefaults.standard
+            let old = ud.object(forKey: "showAsk")
+            ud.set(true, forKey: "showAsk")
+            store.selection = videoId
+            store.questions[videoId] = []
+            shot("8-ask-empty", store, dark: false, size: CGSize(width: 1200, height: 800))
+            store.questions[videoId] = [QA(question: "What is the main point?", answer: """
+                The video compares **three things** [1:03]:
+
+                - Quality [1:10]
+                - Control and price [1:02:06]
+                """)]
+            store.asking[videoId] = "And who is the winner?"
+            shot("8-ask-dark", store, dark: true, size: CGSize(width: 1200, height: 800))
+            store.asking[videoId] = nil
+            store.askErrors[videoId] = .init(question: "And who is the winner?", message: "claude failed (exit 1)")
+            shot("8-ask-min", store, dark: false, size: CGSize(width: 900, height: 600))
+            ud.set(old, forKey: "showAsk")
+        }
+
         // Full report, tall, to see all chapters.
         if let videoId, let report = store.report(for: videoId) {
             shot("6-report-full", AnyView(ReportView(report: report).environmentObject(store)),

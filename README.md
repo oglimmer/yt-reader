@@ -9,6 +9,7 @@ Paste a link. The app gets the transcript, asks Claude to split it into chapters
 - Output in English or German.
 - Three chapter sizes: coarse, medium, fine. The chapter count also scales with the video length.
 - Uses the creator's own chapters as hints, when the video has them.
+- Ask questions about a video (⌘K). Claude answers from the transcript, summaries and video info. The times in an answer link to that moment in the video.
 - Reading font settings.
 - All results are kept on disk, so you can open them again later.
 
@@ -45,6 +46,8 @@ For a quick dev run without the app bundle: `swift run`.
 2. The transcript goes to `claude -p` with a JSON schema. Claude returns chapters and summaries.
 3. `yt-dlp` downloads the video. `ffmpeg` takes one frame per chapter.
 
+Questions also go to `claude -p`, with all saved text about the video and your earlier questions. The pictures are not sent. The answers are saved in `questions.json`.
+
 Data is stored in `~/Library/Application Support/YTReader/<video-id>/`.
 
 ## Project layout
@@ -53,6 +56,7 @@ Data is stored in `~/Library/Application Support/YTReader/<video-id>/`.
 |------|------------|
 | `Sources/YTReader/` | The SwiftUI app |
 | `Sources/YTReader/Pipeline.swift` | The yt-dlp → Claude → ffmpeg steps |
+| `Sources/YTReader/Ask.swift` | The question panel and its Claude prompt |
 | `scripts/build-app.sh` | Builds and ad-hoc signs the `.app` bundle |
 | `scripts/make-icon.sh` | Compiles the app icon from `assets/` |
 | `oglimmer.sh` | Build / install / open helper |

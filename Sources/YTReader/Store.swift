@@ -39,6 +39,17 @@ final class Store: ObservableObject {
         didSet { UserDefaults.standard.set(detail.rawValue, forKey: "detail") }
     }
 
+    struct FailedQuestion { let question: String, message: String }
+    /// Questions and answers per video id, oldest first.
+    @Published var questions: [String: [QA]] = [:]
+    /// The question Claude works on now, per video id.
+    @Published var asking: [String: String] = [:]
+    @Published var askErrors: [String: FailedQuestion] = [:]
+
+    init() {
+        for id in Set(reports.map(\.videoId)) { questions[id] = Storage.loadQuestions(videoId: id) }
+    }
+
     var isBusy: Bool { job != nil && job?.error == nil }
 
     /// One item per video, newest first.
@@ -95,8 +106,43 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Asks Claude about a video. One question at a time per video.
+    func ask(_ raw: String, videoId: String) {
+        let question = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty, asking[videoId] == nil else { return }
+        askErrors[videoId] = nil
+        asking[videoId] = question
+        let versions = reports.filter { $0.videoId == videoId }
+        let history = questions[videoId] ?? []
+        Task {
+            do {
+                let answer = try await Asker.ask(question, videoId: videoId, reports: versions, history: history)
+                // The video can be deleted while Claude works.
+                if reports.contains(where: { $0.videoId == videoId }) {
+                    let items = (questions[videoId] ?? []) + [QA(question: question, answer: answer)]
+                    try Storage.saveQuestions(items, videoId: videoId)
+                    questions[videoId] = items
+                }
+            } catch {
+                if reports.contains(where: { $0.videoId == videoId }) {
+                    askErrors[videoId] = FailedQuestion(question: question, message: error.localizedDescription)
+                }
+            }
+            asking[videoId] = nil
+        }
+    }
+
+    func deleteQuestion(_ id: UUID, videoId: String) {
+        let items = (questions[videoId] ?? []).filter { $0.id != id }
+        // Keep it on screen if the file could not change.
+        guard (try? Storage.saveQuestions(items, videoId: videoId)) != nil else { return }
+        questions[videoId] = items
+    }
+
     func delete(videoId: String) {
         try? FileManager.default.removeItem(at: Storage.folder(for: videoId))
+        questions[videoId] = nil
+        askErrors[videoId] = nil
         if selection == videoId { selection = nil }
         reports = Storage.loadAll()
     }

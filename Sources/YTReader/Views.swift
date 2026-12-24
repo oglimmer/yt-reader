@@ -10,6 +10,20 @@ enum Main {
             MainActor.assumeIsolated { Snapshot.start(args[2]) }
             return
         }
+        if args.count >= 4, args[1] == "--ask" {
+            // YTReader --ask <video id> <question>   (prints the answer, saves nothing)
+            let sem = DispatchSemaphore(value: 0)
+            Task.detached {
+                do {
+                    let versions = Storage.loadAll().filter { $0.videoId == args[2] }
+                    print(try await Asker.ask(args[3], videoId: args[2], reports: versions,
+                                              history: Storage.loadQuestions(videoId: args[2])))
+                } catch { print("ERROR: \(error.localizedDescription)") }
+                sem.signal()
+            }
+            sem.wait()
+            return
+        }
         if args.count >= 3, args[1] == "--cli" {
             // YTReader --cli <url or video id> [en|de] [coarse|medium|fine]
             let lang = args.count >= 4 ? Lang(rawValue: args[3]) ?? .en : .en
@@ -87,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct ContentView: View {
     @EnvironmentObject var store: Store
+    @AppStorage("showAsk") private var showAsk = false
 
     var body: some View {
         NavigationSplitView {
@@ -136,6 +151,11 @@ struct ContentView: View {
                 JobView(job: job)
             } else if let report = shownReport {
                 ReportView(report: report)
+                    .inspector(isPresented: $showAsk) {
+                        AskPanel(report: report)
+                            .id(report.videoId)   // a new video starts with an empty text field
+                            .inspectorColumnWidth(min: 280, ideal: 360, max: 600)
+                    }
             } else {
                 NewVideoView()
             }
@@ -144,6 +164,11 @@ struct ContentView: View {
             // Separate items: macOS adds the gaps between them and the edge margin.
             if let report = shownReport {
                 ToolbarItemGroup(placement: .primaryAction) {
+                    Toggle(isOn: $showAsk) {
+                        Label("Ask", systemImage: "bubble.left.and.text.bubble.right")
+                    }
+                    .keyboardShortcut("k", modifiers: .command)
+                    .help("Ask a question about this video (⌘K)")
                     Button {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(report.markdown, forType: .string)
@@ -356,30 +381,44 @@ struct ChapterRow: View {
     let r: Reading
 
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            Link(destination: report.link(at: chapter.start)) {
-                Group {
-                    if let name = chapter.image,
-                       let img = NSImage(contentsOf: Storage.folder(for: report.videoId).appendingPathComponent(name)) {
-                        Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
-                    } else {
-                        Rectangle().fill(.quaternary)
-                            .overlay(Image(systemName: "photo").foregroundStyle(.secondary))
-                    }
-                }
-                .frame(width: 260, height: 146)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+        // Picture beside the text, or above it when the question panel makes the page narrow.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 16) {
+                picture
+                text.frame(minWidth: 240, idealWidth: 240, maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(.plain)
-            .help("Open at \(Time.format(chapter.start))")
+            VStack(alignment: .leading, spacing: 12) {
+                picture
+                text
+            }
+        }
+    }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Link(Time.format(chapter.start), destination: report.link(at: chapter.start))
-                    .font(r(0.9, .semibold).monospacedDigit())
-                    .help("Open on YouTube at \(Time.format(chapter.start))")
-                Text(chapter.title).font(r(1.15, .semibold))
-                Text(chapter.summary).padding(.top, 2)
+    private var picture: some View {
+        Link(destination: report.link(at: chapter.start)) {
+            Group {
+                if let name = chapter.image,
+                   let img = NSImage(contentsOf: Storage.folder(for: report.videoId).appendingPathComponent(name)) {
+                    Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
+                } else {
+                    Rectangle().fill(.quaternary)
+                        .overlay(Image(systemName: "photo").foregroundStyle(.secondary))
+                }
             }
+            .frame(width: 260, height: 146)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .help("Open at \(Time.format(chapter.start))")
+    }
+
+    private var text: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Link(Time.format(chapter.start), destination: report.link(at: chapter.start))
+                .font(r(0.9, .semibold).monospacedDigit())
+                .help("Open on YouTube at \(Time.format(chapter.start))")
+            Text(chapter.title).font(r(1.15, .semibold))
+            Text(chapter.summary).padding(.top, 2)
         }
     }
 }
