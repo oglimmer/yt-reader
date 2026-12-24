@@ -15,7 +15,7 @@ Paste a link. The app gets the transcript, asks Claude to split it into chapters
 ## Requirements
 
 - macOS 14 or newer
-- Swift 5.10 toolchain (Xcode or Command Line Tools)
+- Swift 5.10 toolchain (full Xcode; the Command Line Tools alone cannot build SwiftUI `@State` with the macOS 27 SDK)
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp): `brew install yt-dlp`
 - [ffmpeg](https://ffmpeg.org): `brew install ffmpeg`
 - [Claude Code](https://claude.com/claude-code) (`claude` CLI), logged in

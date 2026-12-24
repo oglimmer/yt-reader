@@ -3,6 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# The Command Line Tools lack the SwiftUI macro plugin that the macOS 27 SDK
+# needs for @State. Use full Xcode when it is there.
+xcode_dir=/Applications/Xcode.app/Contents/Developer
+if [[ -z "${DEVELOPER_DIR:-}" && "$(xcode-select -p 2>/dev/null)" == */CommandLineTools* && -d "$xcode_dir" ]]; then
+  export DEVELOPER_DIR="$xcode_dir"
+fi
+
 swift build -c release
 app="build/YT Reader.app"
 rm -rf "$app"
