@@ -18,7 +18,7 @@ Usage: ./oglimmer.sh <command>
 
 Commands:
   build     Build "$BUILT" (release, with icon)
-  install   Build, then copy the app to $(install_dir)
+  install   Build, then copy the app to $(install_dir); list missing tools
   open      Open the installed app (or the built app if not installed)
   deps      Check the tools the app needs; install missing ones with Homebrew
   help      Show this help
@@ -36,6 +36,19 @@ cmd_build() {
   ./scripts/build-app.sh
 }
 
+# Only tells the user what is missing. Does not install anything.
+warn_missing_tools() {
+  local tool missing=()
+  for tool in yt-dlp ffmpeg; do
+    command -v "$tool" >/dev/null || missing+=("$tool")
+  done
+  if ((${#missing[@]})); then
+    echo
+    echo "WARNING: the app needs tools that are missing: ${missing[*]}"
+    echo "Run: brew install ${missing[*]}"
+  fi
+}
+
 cmd_install() {
   cmd_build
   local dir
@@ -46,6 +59,7 @@ cmd_install() {
   cp -R "$BUILT" "$dir/"
   "$LSREGISTER" -f "$dir/$APP_NAME"
   echo "Installed: $dir/$APP_NAME"
+  warn_missing_tools
 }
 
 cmd_open() {
