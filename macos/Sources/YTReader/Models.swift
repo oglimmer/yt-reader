@@ -12,6 +12,7 @@ enum Lang: String, Codable, CaseIterable, Identifiable {
     var longSummary: String { self == .en ? "Long summary" : "Ausführliche Zusammenfassung" }
     var chapters: String { self == .en ? "Chapters" : "Kapitel" }
     var openOnYouTube: String { self == .en ? "Open on YouTube" : "Auf YouTube öffnen" }
+    var playVideo: String { self == .en ? "Play video" : "Video abspielen" }
     var missing: String { self == .en ? "There is no English version of this video yet." : "Dieses Video gibt es noch nicht auf Deutsch." }
     var makeVersion: String { self == .en ? "Make English version" : "Deutsche Version erstellen" }
 
@@ -100,11 +101,41 @@ struct VideoReport: Codable, Identifiable, Hashable {
         URL(string: "https://www.youtube.com/watch?v=\(videoId)&t=\(seconds)s")!
     }
 
+    /// The path, when this is a video file from this Mac and not from YouTube.
+    var localFile: String? {
+        guard let u = URL(string: url), u.isFileURL else { return nil }
+        return u.path
+    }
+    /// Shown under the title.
+    var source: String { localFile == nil ? channel : "Video file" }
+
+    static let playScheme = "ytreader-play"
+    /// Goes to this moment: on YouTube, or in our player for a video file (see `openLink` in ContentView).
+    func timeLink(at seconds: Int) -> URL {
+        localFile == nil ? link(at: seconds) : URL(string: "\(Self.playScheme):\(seconds)")!
+    }
+    /// Tooltip for a link to a moment in the video.
+    func timeHelp(_ seconds: Int) -> String {
+        localFile == nil ? "Open on YouTube at \(Time.format(seconds))" : "Play from \(Time.format(seconds))"
+    }
+
+    /// The title as a file name.
+    var markdownFileName: String {
+        let clean = title.components(separatedBy: CharacterSet(charactersIn: "/:\\").union(.controlCharacters).union(.newlines))
+            .joined(separator: " ")
+        var name = clean.split(separator: " ").joined(separator: " ")
+        while name.utf8.count > 200 { name.removeLast() }   // macOS allows 255 bytes
+        name = name.trimmingCharacters(in: CharacterSet(charactersIn: " ."))
+        return (name.isEmpty ? videoId : name) + ".md"
+    }
+
     var markdown: String {
-        var s = "# \(title)\n\n\(channel) · \(Time.format(Int(duration))) · \(url)\n\n"
+        let from = localFile.map { ($0 as NSString).lastPathComponent } ?? url
+        var s = "# \(title)\n\n\(source) · \(Time.format(Int(duration))) · \(from)\n\n"
         s += "## \(lang.shortSummary)\n\n\(shortSummary)\n\n## \(lang.longSummary)\n\n\(longSummary)\n\n## \(lang.chapters)\n\n"
         for c in chapters {
-            s += "### [\(Time.format(c.start))](\(link(at: c.start))) \(c.title)\n\n\(c.summary)\n\n"
+            let time = Time.format(c.start)
+            s += "### \(localFile == nil ? "[\(time)](\(link(at: c.start)))" : time) \(c.title)\n\n\(c.summary)\n\n"
         }
         return s
     }
@@ -118,7 +149,13 @@ enum Time {
 }
 
 enum Storage {
+    /// ~/Library/Application Support/YTReader, or the folder in YTREADER_DATA (for testing).
     static let root: URL = {
+        if let custom = ProcessInfo.processInfo.environment["YTREADER_DATA"], !custom.isEmpty {
+            let dir = URL(fileURLWithPath: custom, isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            return dir
+        }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let dir = base.appendingPathComponent("YTReader", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -134,7 +171,7 @@ enum Storage {
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         enc.dateEncodingStrategy = .iso8601
         let dir = folder(for: report.videoId)
-        try enc.encode(report).write(to: dir.appendingPathComponent("report.\(report.lang.rawValue).json"))
+        try enc.encode(report).write(to: dir.appendingPathComponent("report.\(report.lang.rawValue).json"), options: .atomic)
         // Old single-language file is English; the new file replaces it.
         if report.lang == .en { try? FileManager.default.removeItem(at: dir.appendingPathComponent("report.json")) }
     }

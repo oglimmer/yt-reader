@@ -3,21 +3,26 @@ import SwiftUI
 
 @MainActor
 final class Job: ObservableObject {
+    /// A link can also be the path of a video file on this Mac.
     enum Kind { case link(String), remake(String) }
 
     let kind: Kind
     let lang: Lang
     let detail: Detail
+    /// True for a video file on this Mac.
+    let isLocal: Bool
     @Published var states: [Step: StepState] = Dictionary(uniqueKeysWithValues: Step.allCases.map { ($0, .pending) })
     @Published var error: String?
     let started = Date()
 
-    init(kind: Kind, lang: Lang, detail: Detail) { self.kind = kind; self.lang = lang; self.detail = detail }
+    init(kind: Kind, lang: Lang, detail: Detail, isLocal: Bool = false) {
+        (self.kind, self.lang, self.detail, self.isLocal) = (kind, lang, detail, isLocal)
+    }
 
     var videoId: String? { if case .remake(let id) = kind { return id }; return nil }
     var label: String {
         switch kind {
-        case .link(let url): return url
+        case .link(let url): return LocalVideo.path(from: url).map { ($0 as NSString).lastPathComponent } ?? url
         case .remake(let id): return "\(id) → \(lang.name), \(detail.name)"
         }
     }
@@ -45,6 +50,12 @@ final class Store: ObservableObject {
     /// The question Claude works on now, per video id.
     @Published var asking: [String: String] = [:]
     @Published var askErrors: [String: FailedQuestion] = [:]
+    /// The text in the link field of the start page.
+    @Published var draftLink = ""
+    /// The player for a video file, when it is open.
+    @Published var player: Player?
+    /// A problem to show in an alert.
+    @Published var notice: String?
 
     init() {
         for id in Set(reports.map(\.videoId)) { questions[id] = Storage.loadQuestions(videoId: id) }
@@ -70,17 +81,17 @@ final class Store: ObservableObject {
     func start(url raw: String) {
         let url = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !url.isEmpty else { return }
-        run(Job(kind: .link(url), lang: lang, detail: detail))
+        run(Job(kind: .link(url), lang: lang, detail: detail, isLocal: LocalVideo.path(from: url) != nil))
     }
 
     /// Makes the video again in the chosen language and chapter detail.
     func remake(videoId: String) {
-        run(Job(kind: .remake(videoId), lang: lang, detail: detail))
+        run(Job(kind: .remake(videoId), lang: lang, detail: detail, isLocal: report(for: videoId)?.localFile != nil))
     }
 
     func retry(_ job: Job) {
         self.job = nil
-        run(Job(kind: job.kind, lang: job.lang, detail: job.detail))
+        run(Job(kind: job.kind, lang: job.lang, detail: job.detail, isLocal: job.isLocal))
     }
 
     private func run(_ job: Job) {
@@ -94,10 +105,11 @@ final class Store: ObservableObject {
             do {
                 let report: VideoReport
                 switch job.kind {
-                case .link(let url): report = try await pipeline.run(url: url)
+                case .link(let url): report = try await pipeline.run(source: url)
                 case .remake(let id): report = try await pipeline.remake(videoId: id)
                 }
                 reports = Storage.loadAll()
+                if questions[report.videoId] == nil { questions[report.videoId] = Storage.loadQuestions(videoId: report.videoId) }
                 self.job = nil
                 selection = report.videoId
             } catch {
@@ -139,11 +151,48 @@ final class Store: ObservableObject {
         questions[videoId] = items
     }
 
+    /// Plays a video file from this moment.
+    func play(_ report: VideoReport, from seconds: Int) {
+        guard let file = report.localFile else { return }
+        guard LocalVideo.isSupported(file) else {
+            notice = "The video file is not there any more:\n\(file)"
+            return
+        }
+        if player?.videoId != report.videoId {
+            closePlayer()
+            player = Player(videoId: report.videoId, file: file)
+        }
+        player?.play(from: seconds)
+    }
+
+    func closePlayer() {
+        player?.stop()
+        player = nil
+    }
+
+    /// Puts a video file in the link field. The user can still choose the language and the chapters.
+    func useFile(_ path: String) {
+        guard LocalVideo.isSupported(path) else {
+            notice = "\((path as NSString).lastPathComponent) is not a video file that the app knows."
+            return
+        }
+        draftLink = path
+        selection = Store.newVideo
+    }
+
+    /// Moves the video's folder to the Trash.
     func delete(videoId: String) {
-        try? FileManager.default.removeItem(at: Storage.folder(for: videoId))
+        if isBusy, job?.videoId == videoId {
+            notice = "This video is in progress. Delete it when it is done."
+            return
+        }
+        do { try FileManager.default.trashItem(at: Storage.folder(for: videoId), resultingItemURL: nil) } catch {
+            notice = "Could not delete the video: \(error.localizedDescription)"
+            return
+        }
         questions[videoId] = nil
         askErrors[videoId] = nil
-        if selection == videoId { selection = nil }
+        if selection == videoId { selection = Store.newVideo }
         reports = Storage.loadAll()
     }
 }

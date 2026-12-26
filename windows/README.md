@@ -47,12 +47,11 @@ Other commands: `test` (offline tests) and `deps` (checks the tools, installs yt
 ## Differences from the macOS app
 
 - Videos without captions: the macOS app uses `sr-transcribe`, which only runs on Apple Silicon. This app uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with the Whisper large-v3-turbo model.
-- Video files from your PC work too (drag and drop, the folder button, or paste the path). The app only reads the file. Clicking a time plays the video from there, in a player above the summary (Space: play or pause, arrow keys: 5 seconds back or forward). It plays what Windows can play; other types open in your default player with one click.
-- Some creators upload subtitles with only sound effects. The app then uses YouTube's automatic captions, if they have more speech.
-- "Delete" moves a video to the Recycle Bin.
 - There is no "Rounded" reading font, because Windows has none.
-- When a run fails, the video download stops at once.
-- Claude always runs without your own Claude Code setup (`--safe-mode`), not only for questions.
+
+## Video files
+
+Drop a video file, choose it with the folder button, or paste the path. The app only reads the file. Clicking a time plays the video from there, in a player above the summary (Space: play or pause, arrow keys: 5 seconds back or forward). It plays what Windows can play; other types open in your default player with one click.
 
 ## Data
 

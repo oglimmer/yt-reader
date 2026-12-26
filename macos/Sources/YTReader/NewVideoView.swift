@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 extension Color {
     /// The orange of the front film frame in the app icon.
@@ -9,11 +10,12 @@ extension Color {
 /// The start page: paste a link, check the settings, make the summary.
 struct NewVideoView: View {
     @EnvironmentObject var store: Store
-    @State private var link = ""
     @State private var clipboardLink: String?
+    /// Tools that are not on this Mac.
+    @State private var missing: [String] = []
     @FocusState private var fieldFocused: Bool
 
-    private var trimmed: String { link.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var trimmed: String { store.draftLink.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,10 +26,10 @@ struct NewVideoView: View {
                 .frame(width: 88, height: 88)
                 .accessibilityHidden(true)
 
-            Text("Read a YouTube video")
+            Text("Read a video")
                 .font(.system(size: 30, weight: .bold))
                 .padding(.top, 18)
-            Text("Paste a link. You get chapters with pictures and timestamps, a short summary and a long summary.")
+            Text("Paste a YouTube link or drop a video file here. You get chapters with pictures and timestamps, a short summary and a long summary.")
                 .font(.title3)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -63,6 +65,8 @@ struct NewVideoView: View {
                     .padding(.top, 10)
             }
 
+            toolsHint
+
             Spacer(minLength: 24)
         }
         .frame(maxWidth: 560)
@@ -70,10 +74,12 @@ struct NewVideoView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             readClipboard()
+            findMissingTools()
             fieldFocused = true
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             readClipboard()
+            findMissingTools()
         }
     }
 
@@ -82,18 +88,24 @@ struct NewVideoView: View {
             Image(systemName: "link")
                 .font(.title3)
                 .foregroundStyle(.secondary)
-            TextField("https://www.youtube.com/watch?v=…", text: $link)
+            TextField("YouTube link or video file", text: $store.draftLink)
                 .textFieldStyle(.plain)
                 .font(.title3)
                 .focused($fieldFocused)
                 .onSubmit(make)
-            if !link.isEmpty {
-                Button { link = "" } label: {
+            if !store.draftLink.isEmpty {
+                Button { store.draftLink = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
                 .help("Clear")
             }
+            Button(action: chooseFile) {
+                Label("Choose a video file", systemImage: "folder").foregroundStyle(.secondary)
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.plain)
+            .help("Choose a video file")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
@@ -109,7 +121,7 @@ struct NewVideoView: View {
     @ViewBuilder private var clipboardHint: some View {
         if let clip = clipboardLink, trimmed != clip {
             Button {
-                link = clip
+                store.draftLink = clip
                 fieldFocused = true
             } label: {
                 Label("Use the copied link: \(shortened(clip))", systemImage: "doc.on.clipboard")
@@ -144,7 +156,48 @@ struct NewVideoView: View {
     private func make() {
         guard !trimmed.isEmpty, !store.isBusy else { return }
         store.start(url: trimmed)
-        link = ""
+        store.draftLink = ""
+    }
+
+    private func chooseFile() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose a video file"
+        panel.allowedContentTypes = LocalVideo.extensions.compactMap { UTType(filenameExtension: $0) }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        store.useFile(url.path)
+    }
+
+    /// Tells the user what to install before the first try fails.
+    @ViewBuilder private var toolsHint: some View {
+        if !missing.isEmpty {
+            let brew = missing.filter { $0 != "claude" }
+            let command = "brew install \(brew.joined(separator: " "))"
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Still missing on this Mac: \(missing.map { $0 == "claude" ? "Claude Code" : $0 }.joined(separator: ", ")).")
+                    if !brew.isEmpty { Text("Run in Terminal: \(command)") }
+                    if missing.contains("claude") {
+                        Text("Get Claude Code from [claude.com/claude-code](https://claude.com/claude-code) and log in.")
+                    }
+                }
+                .textSelection(.enabled)
+                Spacer(minLength: 0)
+                if !brew.isEmpty {
+                    Button("Copy command") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(command, forType: .string)
+                    }
+                }
+            }
+            .padding(12)
+            .background(.yellow.opacity(0.18), in: RoundedRectangle(cornerRadius: 8))
+            .padding(.top, 24)
+        }
+    }
+
+    private func findMissingTools() {
+        // The ffmpeg package brings ffprobe along.
+        missing = ["yt-dlp", "ffmpeg", "claude"].filter { !Shell.has($0) }
     }
 
     private func readClipboard() {

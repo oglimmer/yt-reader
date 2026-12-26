@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 enum Main {
@@ -25,15 +26,15 @@ enum Main {
             return
         }
         if args.count >= 3, args[1] == "--cli" {
-            // YTReader --cli <url or video id> [en|de] [coarse|medium|fine]
+            // YTReader --cli <url, video file or video id> [en|de] [coarse|medium|fine]
             let lang = args.count >= 4 ? Lang(rawValue: args[3]) ?? .en : .en
             let detail = args.count >= 5 ? Detail(rawValue: args[4]) ?? .medium : .medium
             let sem = DispatchSemaphore(value: 0)
             Task.detached {
                 do {
-                    let p = Pipeline(lang: lang, detail: detail) { step, state in print("\(step.label): \(state)") }
+                    let p = Pipeline(lang: lang, detail: detail) { step, state in print("\(step.label(local: LocalVideo.path(from: args[2]) != nil)): \(state)") }
                     // A link runs everything; a saved video id only adds a language version.
-                    let r = args[2].contains("/") ? try await p.run(url: args[2]) : try await p.remake(videoId: args[2])
+                    let r = args[2].contains("/") ? try await p.run(source: args[2]) : try await p.remake(videoId: args[2])
                     print(r.markdown)
                     print("Saved in \(Storage.folder(for: r.videoId).path)")
                 } catch { print("ERROR: \(error.localizedDescription)") }
@@ -97,11 +98,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    func applicationWillTerminate(_ notification: Notification) { Shell.killAll() }
 }
 
 struct ContentView: View {
     @EnvironmentObject var store: Store
     @AppStorage("showAsk") private var showAsk = false
+    @State private var dropping = false
 
     var body: some View {
         NavigationSplitView {
@@ -121,7 +125,7 @@ struct ContentView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(r.title).lineLimit(2)
                                 HStack(spacing: 4) {
-                                    Text("\(r.channel) · \(Time.format(Int(r.duration)))")
+                                    Text("\(r.source) · \(Time.format(Int(r.duration)))")
                                     Spacer()
                                     ForEach(store.languages(of: r.videoId)) { l in
                                         Text(l.code).font(.caption2.bold())
@@ -137,7 +141,7 @@ struct ContentView: View {
                                 Button("Show in Finder") {
                                     NSWorkspace.shared.activateFileViewerSelecting([Storage.folder(for: r.videoId)])
                                 }
-                                Button("Delete", role: .destructive) { store.delete(videoId: r.videoId) }
+                                Button("Move to Trash", role: .destructive) { store.delete(videoId: r.videoId) }
                             }
                         }
                     }
@@ -150,16 +154,40 @@ struct ContentView: View {
             } else if let job = store.job, store.selection == nil || store.selection == job.videoId {
                 JobView(job: job)
             } else if let report = shownReport {
-                ReportView(report: report)
+                VStack(spacing: 0) {
+                    if let player = store.player, player.videoId == report.videoId {
+                        PlayerPane(player: player).layoutPriority(1)
+                    }
+                    ReportView(report: report).frame(minHeight: 150)
+                }
+                    .environment(\.openURL, openLink(report))
                     .inspector(isPresented: $showAsk) {
                         AskPanel(report: report)
                             .id(report.videoId)   // a new video starts with an empty text field
+                            .environment(\.openURL, openLink(report))
                             .inspectorColumnWidth(min: 280, ideal: 360, max: 600)
                     }
             } else {
                 NewVideoView()
             }
         }
+        // The player stays while the user changes the language, and closes with its video.
+        .onChange(of: shownReport?.videoId) { _, now in
+            if let player = store.player, player.videoId != now { store.closePlayer() }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
+            guard let provider = providers.first else { return false }
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                guard let url else { return }
+                Task { @MainActor in store.useFile(url.path) }
+            }
+            return true
+        }
+        .overlay {
+            if dropping { DropHint() }
+        }
+        .alert("YT Reader", isPresented: Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })) {
+        } message: { Text(store.notice ?? "") }
         .toolbar {
             // Separate items: macOS adds the gaps between them and the edge margin.
             if let report = shownReport {
@@ -174,6 +202,9 @@ struct ContentView: View {
                         NSPasteboard.general.setString(report.markdown, forType: .string)
                     } label: { Label("Copy as Markdown", systemImage: "doc.on.doc") }
                     .help("Copy as Markdown")
+                    Button { saveMarkdown(report) } label: { Label("Save as Markdown file", systemImage: "square.and.arrow.down") }
+                        .keyboardShortcut("s", modifiers: .command)
+                        .help("Save as Markdown file (⌘S)")
                     Button {
                         NSWorkspace.shared.activateFileViewerSelecting([Storage.folder(for: report.videoId)])
                     } label: { Label("Show in Finder", systemImage: "folder") }
@@ -202,6 +233,43 @@ struct ContentView: View {
         guard let id = store.selection, id != Store.newVideo else { return nil }
         if let job = store.job, id == job.videoId { return nil }
         return store.report(for: id)
+    }
+
+    /// Our own links play the video file. Links can come from Claude's answer, so else only http(s) is allowed.
+    private func openLink(_ report: VideoReport) -> OpenURLAction {
+        OpenURLAction { url in
+            switch url.scheme?.lowercased() {
+            case VideoReport.playScheme:
+                if let seconds = Int(url.absoluteString.dropFirst(VideoReport.playScheme.count + 1)) {
+                    store.play(report, from: seconds)
+                }
+                return .handled
+            case "http", "https": return .systemAction
+            default: return .discarded
+            }
+        }
+    }
+
+    private func saveMarkdown(_ report: VideoReport) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = report.markdownFileName
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try report.markdown.write(to: url, atomically: true, encoding: .utf8) } catch {
+            store.notice = "Could not save the file: \(error.localizedDescription)"
+        }
+    }
+}
+
+/// Shown while a file is over the window.
+struct DropHint: View {
+    var body: some View {
+        Label("Drop the video file here", systemImage: "film")
+            .font(.title.bold())
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.regularMaterial)
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.iconOrange, style: .init(lineWidth: 3, dash: [10])).padding(16))
+            .allowsHitTesting(false)
     }
 }
 
@@ -239,7 +307,7 @@ struct JobView: View {
                     ForEach(Step.allCases) { step in
                         HStack(spacing: 10) {
                             icon(job.states[step] ?? .pending).frame(width: 20, height: 20)
-                            Text(step.label)
+                            Text(step.label(local: job.isLocal))
                                 .foregroundStyle((job.states[step] ?? .pending) == .pending ? .secondary : .primary)
                         }
                     }
@@ -324,8 +392,12 @@ struct ReportView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(report.title).font(r(2, .bold))
                     HStack {
-                        Text("\(report.channel) · \(Time.format(Int(report.duration)))").foregroundStyle(.secondary)
-                        Link(report.lang.openOnYouTube, destination: URL(string: report.url)!)
+                        Text("\(report.source) · \(Time.format(Int(report.duration)))").foregroundStyle(.secondary)
+                        if report.localFile != nil {
+                            Link(report.lang.playVideo, destination: report.timeLink(at: 0))
+                        } else if let url = URL(string: report.url) {
+                            Link(report.lang.openOnYouTube, destination: url)
+                        }
                     }
                 }
 
@@ -395,7 +467,7 @@ struct ChapterRow: View {
     }
 
     private var picture: some View {
-        Link(destination: report.link(at: chapter.start)) {
+        Link(destination: report.timeLink(at: chapter.start)) {
             Group {
                 if let name = chapter.image,
                    let img = NSImage(contentsOf: Storage.folder(for: report.videoId).appendingPathComponent(name)) {
@@ -409,14 +481,14 @@ struct ChapterRow: View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
-        .help("Open at \(Time.format(chapter.start))")
+        .help(report.timeHelp(chapter.start))
     }
 
     private var text: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Link(Time.format(chapter.start), destination: report.link(at: chapter.start))
+            Link(Time.format(chapter.start), destination: report.timeLink(at: chapter.start))
                 .font(r(0.9, .semibold).monospacedDigit())
-                .help("Open on YouTube at \(Time.format(chapter.start))")
+                .help(report.timeHelp(chapter.start))
             Text(chapter.title).font(r(1.15, .semibold))
             Text(chapter.summary).padding(.top, 2)
         }

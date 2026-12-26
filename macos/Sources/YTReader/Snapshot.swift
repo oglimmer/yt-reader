@@ -68,6 +68,15 @@ enum Snapshot {
             ud.set(old, forKey: "showAsk")
         }
 
+        // The player, when there is a report of a video file.
+        if let report = store.videos.first(where: { $0.localFile != nil }) {
+            store.selection = report.videoId
+            store.play(report, from: 1)
+            shot("9-player", store, dark: false, size: CGSize(width: 1200, height: 800))
+            store.closePlayer()
+        }
+        shot("9-drop", AnyView(DropHint()), dark: false, size: CGSize(width: 900, height: 600), bridged: false)
+
         // Full report, tall, to see all chapters.
         if let videoId, let report = store.report(for: videoId) {
             shot("6-report-full", AnyView(ReportView(report: report).environmentObject(store)),
