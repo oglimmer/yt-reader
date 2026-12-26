@@ -4,6 +4,8 @@ A macOS app that turns a YouTube video into chapters you can read.
 
 Paste a link. The app gets the transcript, asks Claude to split it into chapters with summaries, and adds a still frame from the video to each chapter.
 
+There is also a Windows version, see [windows/README.md](windows/README.md). The rest of this page is about the macOS app.
+
 ## Features
 
 - Output in English or German.
@@ -60,3 +62,4 @@ Data is stored in `~/Library/Application Support/YTReader/<video-id>/`.
 | `scripts/build-app.sh` | Builds and ad-hoc signs the `.app` bundle |
 | `scripts/make-icon.sh` | Compiles the app icon from `assets/` |
 | `oglimmer.sh` | Build / install / open helper |
+| `windows/` | The Windows version (C#, WPF) with its own build script |
