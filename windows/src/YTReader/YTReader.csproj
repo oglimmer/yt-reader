@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>YTReader</AssemblyName>
+    <RootNamespace>YTReader</RootNamespace>
+    <StartupObject>YTReader.Program</StartupObject>
+    <ApplicationIcon>..\..\assets\AppIcon.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Product>YT Reader</Product>
+    <AssemblyTitle>YT Reader</AssemblyTitle>
+    <Version>0.1.0</Version>
+    <DebugType>embedded</DebugType>
+    <!-- WPF0001: ThemeMode (the built-in Fluent theme) is still marked experimental. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="..\..\assets\AppIcon.png" Link="AppIcon.png" />
+    <Resource Include="..\..\assets\AppIcon.ico" Link="AppIcon.ico" />
+    <InternalsVisibleTo Include="YTReader.Tests" />
+  </ItemGroup>
+</Project>
